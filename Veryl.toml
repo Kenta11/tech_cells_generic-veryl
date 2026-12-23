@@ -1,0 +1,12 @@
+[project]
+name = "tech_cells_generic"
+version = "0.1.0"
+license = "SHL-0.51"
+
+[build]
+clock_type = "posedge"
+reset_type = "async_low"
+filelist_type = "absolute"
+sources = ["src"]
+target = {type = "directory", path = "target"}
+sourcemap_target = {type = "none"}

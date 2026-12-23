@@ -1,0 +1,148 @@
+// Copyright (c) 2020 ETH Zurich and University of Bologna.
+// Copyright and related rights are licensed under the Solderpad Hardware
+// License, Version 0.51 (the "License"); you may not use this file except in
+// compliance with the License.  You may obtain a copy of the License at
+// http://solderpad.org/licenses/SHL-0.51. Unless required by applicable law
+// or agreed to in writing, software, hardware and materials distributed under
+// this License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+// CONDITIONS OF ANY KIND, either express or implied. See the License for the
+// specific language governing permissions and limitations under the License.
+
+// Author: Wolfgang Roenninger <wroennin@ethz.ch>
+// Ported to Veryl from src/rtl/tc_sram.sv at pulp-platform/tech_cells_generic@3a3de73632a06826b1bd9c65a0a2e92b32016845.
+
+module tc_sram #(
+    param NumWords   : u32    = 32'd1024                                         ,
+    param DataWidth  : u32    = 32'd128                                          ,
+    param ByteWidth  : u32    = 32'd8                                            ,
+    param NumPorts   : u32    = 32'd2                                            ,
+    param Latency    : u32    = 32'd1                                            ,
+    param SimInit    : string = "none"                                           ,
+    param PrintSimCfg: bit    = 1'b0                                             ,
+    param ImplKey    : string = "none"                                           ,
+    param FPGAImplKey: string = "auto"                                           ,
+    param AddrWidth  : u32    = if (NumWords >: 32'd1) ? $clog2(NumWords) : 32'd1,
+    param BeWidth    : u32    = (DataWidth + ByteWidth - 32'd1) / ByteWidth      ,
+    param addr_t     : type   = logic<AddrWidth>                                 ,
+    param data_t     : type   = logic<DataWidth>                                 ,
+    param be_t       : type   = logic<BeWidth>                                   ,
+) (
+    clk_i  : input  clock           ,
+    rst_ni : input  reset           ,
+    req_i  : input  logic <NumPorts>,
+    we_i   : input  logic <NumPorts>,
+    addr_i : input  addr_t<NumPorts>,
+    wdata_i: input  data_t<NumPorts>,
+    be_i   : input  be_t  <NumPorts>,
+    rdata_o: output data_t<NumPorts>,
+) {
+    var sram    : data_t           [NumWords];
+    var r_addr_q: addr_t<NumPorts>           ;
+
+    function random_init_word () -> data_t {
+        var w: data_t;
+        w = '0;
+        for _b in 0..DataWidth step += 32 {
+            w = (w << 32) | ($urandom() as data_t);
+        }
+        return w;
+    }
+
+    #[allow(initial_assign)]
+    var init_val: data_t [NumWords];
+    initial {
+        for i in 0..NumWords {
+            case SimInit {
+                "zeros" : init_val[i] = '0;
+                "ones"  : init_val[i] = '1;
+                "random": init_val[i] = random_init_word();
+                default : init_val[i] = 'x;
+            }
+        }
+    }
+
+    var rdata_q: data_t<NumPorts, Latency>;
+    var rdata_d: data_t<NumPorts, Latency>;
+    if Latency == 32'd0 :gen_no_read_lat {
+        for i in 0..NumPorts :gen_port {
+            assign rdata_o[i] = if (req_i[i] && !we_i[i]) ? sram[addr_i[i]] : sram[r_addr_q[i]];
+        }
+    } else :gen_read_lat {
+        always_comb {
+            for i in 0..NumPorts {
+                rdata_o[i] = rdata_q[i][0];
+                for j in 0..(Latency - 1) {
+                    rdata_d[i][j] = rdata_q[i][j + 1];
+                }
+                rdata_d[i][Latency - 1] = if (req_i[i] && !we_i[i]) ? sram[addr_i[i]] : sram[r_addr_q[i]];
+            }
+        }
+    }
+
+    if SimInit == "none" :genblk2 {
+        #[allow(missing_reset_statement)]
+        always_ff (clk_i, rst_ni) {
+            if_reset {
+                for i in 0..NumPorts {
+                    r_addr_q[i] = {1'b0 repeat AddrWidth};
+                }
+            } else {
+                for i in 0..NumPorts {
+                    if Latency != 0 {
+                        for j in 0..Latency {
+                            rdata_q[i][j] = rdata_d[i][j];
+                        }
+                    }
+                }
+                for i in 0..NumPorts {
+                    if req_i[i] {
+                        if we_i[i] {
+                            for j in 0..BeWidth {
+                                if be_i[i][j] {
+                                    sram[addr_i[i]][j * ByteWidth+:ByteWidth] = wdata_i[i][j * ByteWidth+:ByteWidth];
+                                }
+                            }
+                        } else {
+                            r_addr_q[i] = addr_i[i];
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        always_ff (clk_i, rst_ni) {
+            if_reset {
+                sram = init_val;
+                for i in 0..NumPorts {
+                    r_addr_q[i] = {1'b0 repeat AddrWidth};
+                    if Latency != 32'd0 {
+                        for j in 0..Latency {
+                            rdata_q[i][j] = init_val[{1'b0 repeat AddrWidth}];
+                        }
+                    }
+                }
+            } else {
+                for i in 0..NumPorts {
+                    if Latency != 0 {
+                        for j in 0..Latency {
+                            rdata_q[i][j] = rdata_d[i][j];
+                        }
+                    }
+                }
+                for i in 0..NumPorts {
+                    if req_i[i] {
+                        if we_i[i] {
+                            for j in 0..BeWidth {
+                                if be_i[i][j] {
+                                    sram[addr_i[i]][j * ByteWidth+:ByteWidth] = wdata_i[i][j * ByteWidth+:ByteWidth];
+                                }
+                            }
+                        } else {
+                            r_addr_q[i] = addr_i[i];
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,64 @@
+// Copyright (c) 2020 ETH Zurich and University of Bologna.
+// Copyright and related rights are licensed under the Solderpad Hardware
+// License, Version 0.51 (the "License"); you may not use this file except in
+// compliance with the License.  You may obtain a copy of the License at
+// http://solderpad.org/licenses/SHL-0.51. Unless required by applicable law
+// or agreed to in writing, software, hardware and materials distributed under
+// this License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+// CONDITIONS OF ANY KIND, either express or implied. See the License for the
+// specific language governing permissions and limitations under the License.
+
+// Author: Paul Scheffler <paulsc@iis.ee.ethz.ch>
+// Ported to Veryl from src/rtl/tc_sram_impl.sv at pulp-platform/tech_cells_generic@3a3de73632a06826b1bd9c65a0a2e92b32016845.
+
+module tc_sram_impl #(
+    param NumWords   : u32        = 32'd1024                                         ,
+    param DataWidth  : u32        = 32'd128                                          ,
+    param ByteWidth  : u32        = 32'd8                                            ,
+    param NumPorts   : u32        = 32'd2                                            ,
+    param Latency    : u32        = 32'd1                                            ,
+    param SimInit    : string     = "none"                                           ,
+    param PrintSimCfg: bit        = 1'b0                                             ,
+    param ImplKey    : string     = "none"                                           ,
+    param impl_in_t  : type       = logic                                            ,
+    param impl_out_t : type       = logic                                            ,
+    param ImplOutSim : impl_out_t = 'x                                               ,
+    param AddrWidth  : u32        = if (NumWords >: 32'd1) ? $clog2(NumWords) : 32'd1,
+    param BeWidth    : u32        = (DataWidth + ByteWidth - 32'd1) / ByteWidth      ,
+    param addr_t     : type       = logic<AddrWidth>                                 ,
+    param data_t     : type       = logic<DataWidth>                                 ,
+    param be_t       : type       = logic<BeWidth>                                   ,
+) (
+    clk_i  : input  clock               ,
+    rst_ni : input  reset               ,
+    impl_i : input  impl_in_t           ,
+    impl_o : output impl_out_t          ,
+    req_i  : input  logic     <NumPorts>,
+    we_i   : input  logic     <NumPorts>,
+    addr_i : input  addr_t    <NumPorts>,
+    wdata_i: input  data_t    <NumPorts>,
+    be_i   : input  be_t      <NumPorts>,
+    rdata_o: output data_t    <NumPorts>,
+) {
+    assign impl_o = ImplOutSim;
+
+    inst i_tc_sram: tc_sram #(
+        NumWords   : NumWords   ,
+        DataWidth  : DataWidth  ,
+        ByteWidth  : ByteWidth  ,
+        NumPorts   : NumPorts   ,
+        Latency    : Latency    ,
+        SimInit    : SimInit    ,
+        PrintSimCfg: PrintSimCfg,
+        ImplKey    : ImplKey    ,
+    ) (
+        clk_i    ,
+        rst_ni   ,
+        req_i    ,
+        we_i     ,
+        addr_i   ,
+        wdata_i  ,
+        be_i     ,
+        rdata_o  ,
+    );
+}

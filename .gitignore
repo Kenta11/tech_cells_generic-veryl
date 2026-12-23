@@ -1,0 +1,5 @@
+target/
+.build/
+dependencies/
+*.f
+Veryl.lock
